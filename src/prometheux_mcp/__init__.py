@@ -2,7 +2,7 @@
 Prometheux MCP Server
 
 A Model Context Protocol (MCP) server that enables AI agents to interact
-with Prometheux ontologies and reasoning capabilities.
+with Prometheux projects and reasoning capabilities.
 
 Copyright (C) Prometheux Limited. All rights reserved.
 """
