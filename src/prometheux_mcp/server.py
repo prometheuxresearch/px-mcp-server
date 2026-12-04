@@ -5,6 +5,12 @@ Creates a low-level MCP server that dynamically proxies tools from JarvisPy.
 Tools are discovered at runtime via ``tools/list`` and all ``tools/call``
 requests are forwarded transparently — no hard-coded tool definitions needed.
 
+Tools are forwarded whole — title, annotations and ``_meta`` included — and so
+are their results, ``structuredContent`` and ``isError`` included. When
+JarvisPy announces resources (the MCP Apps views: interactive UIs a tool links
+to through ``_meta.ui.resourceUri``), ``resources/list`` and ``resources/read``
+are forwarded too, so a host that renders MCP Apps can show them.
+
 JarvisPy's ``initialize`` instructions are forwarded too: they carry the same
 context block the embedded Prometheux assistant has in its system prompt (how
 context reaches the model, the skills index, the user's standing rules), so a
@@ -16,12 +22,14 @@ Runs with stdio transport for Claude Desktop integration.
 Copyright (C) Prometheux Limited. All rights reserved.
 """
 
+import base64
 import json
 import sys
 from typing import Any, Optional
 
 import mcp.types as types
 from mcp.server.lowlevel import Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.stdio import stdio_server
 
 from .config import Settings
@@ -42,15 +50,62 @@ def _get_client() -> PrometheuxClient:
     return _client
 
 
-def _to_text_content(rpc_result: dict[str, Any]) -> list[types.TextContent]:
-    """Convert a ``tools/call`` RPC result into MCP TextContent objects."""
+def _to_call_tool_result(rpc_result: dict[str, Any]) -> types.CallToolResult:
+    """Convert a ``tools/call`` RPC result into a CallToolResult, as sent.
+
+    ``structuredContent`` is what an MCP App's view renders and ``isError``
+    marks a failed call; both pass through untouched. A result without a
+    content list is sent as its JSON, as before.
+    """
     content = rpc_result.get("content", [])
     if content and isinstance(content, list):
-        return [
-            types.TextContent(type="text", text=item.get("text", ""))
-            for item in content
-        ]
-    return [types.TextContent(type="text", text=json.dumps(rpc_result, indent=2))]
+        return types.CallToolResult.model_validate({
+            "content": content,
+            "structuredContent": rpc_result.get("structuredContent"),
+            "isError": bool(rpc_result.get("isError", False)),
+        })
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=json.dumps(rpc_result, indent=2))],
+    )
+
+
+def _to_tool(t: dict[str, Any]) -> types.Tool:
+    """A ``tools/list`` entry as a Tool, keeping every field JarvisPy sent."""
+    return types.Tool.model_validate({
+        **t,
+        "description": t.get("description", ""),
+        "inputSchema": t.get("inputSchema") or {"type": "object", "properties": {}},
+    })
+
+
+def _to_read_contents(rpc_result: dict[str, Any]) -> list[ReadResourceContents]:
+    """A ``resources/read`` RPC result as ReadResourceContents, ``_meta`` kept."""
+    out: list[ReadResourceContents] = []
+    for c in rpc_result.get("contents", []):
+        data: str | bytes = c["text"] if "text" in c else base64.b64decode(c.get("blob", ""))
+        out.append(ReadResourceContents(content=data, mime_type=c.get("mimeType"), meta=c.get("_meta")))
+    return out
+
+
+def register_resource_handlers(server: Server, settings: Settings) -> None:
+    """Forward ``resources/list`` and ``resources/read`` to JarvisPy.
+
+    Registering them is what makes the server announce the resources
+    capability, so this runs only when JarvisPy announced it.
+    """
+
+    @server.list_resources()
+    async def handle_list_resources() -> list[types.Resource]:
+        # Not cached: the list is short and a cache would hide new views.
+        result = await _get_client().rpc("resources/list", {})
+        return [types.Resource.model_validate(r) for r in result.get("resources", [])]
+
+    @server.read_resource()
+    async def handle_read_resource(uri: Any) -> list[ReadResourceContents]:
+        if settings.debug:
+            print(f"resources/read → {uri}", file=sys.stderr)
+        result = await _get_client().rpc("resources/read", {"uri": str(uri)})
+        return _to_read_contents(result)
 
 
 def create_server(settings: Settings) -> Server:
@@ -74,15 +129,7 @@ def create_server(settings: Settings) -> Server:
         client = _get_client()
         result = await client.rpc("tools/list", {})
 
-        tools: list[types.Tool] = []
-        for t in result.get("tools", []):
-            tools.append(types.Tool(
-                name=t["name"],
-                description=t.get("description", ""),
-                inputSchema=t.get("inputSchema", {
-                    "type": "object", "properties": {},
-                }),
-            ))
+        tools = [_to_tool(t) for t in result.get("tools", [])]
 
         _cached_tools = tools
         if settings.debug:
@@ -92,7 +139,7 @@ def create_server(settings: Settings) -> Server:
     @server.call_tool()
     async def handle_call_tool(
         name: str, arguments: dict | None = None,
-    ) -> list[types.TextContent]:
+    ) -> list[types.TextContent] | types.CallToolResult:
         if settings.debug:
             print(f"tools/call → {name}", file=sys.stderr)
 
@@ -115,13 +162,13 @@ def create_server(settings: Settings) -> Server:
                 text=json.dumps({"error": str(exc)}),
             )]
 
-        content = _to_text_content(result)
+        call_result = _to_call_tool_result(result)
         if settings.debug:
             print(
-                f"tools/call ← {name} succeeded ({len(content)} content items)",
+                f"tools/call ← {name} succeeded ({len(call_result.content)} content items)",
                 file=sys.stderr,
             )
-        return content
+        return call_result
 
     return server
 
@@ -135,6 +182,23 @@ _INSTRUCTIONS_TIMEOUT = 10.0
 
 async def fetch_instructions(settings: Settings) -> Optional[str]:
     """Ask JarvisPy for its ``initialize`` instructions; None if unavailable."""
+    return _instructions_of(await fetch_handshake(settings), settings)
+
+
+def _instructions_of(result: Optional[dict[str, Any]], settings: Settings) -> Optional[str]:
+    if result is None:
+        return None
+    instructions = result.get("instructions")
+    if settings.debug:
+        print(
+            f"initialize ← {len(instructions or '')} chars of instructions",
+            file=sys.stderr,
+        )
+    return instructions or None
+
+
+async def fetch_handshake(settings: Settings) -> Optional[dict[str, Any]]:
+    """JarvisPy's ``initialize`` result; None if unavailable."""
     try:
         result = await _get_client().rpc(
             "initialize",
@@ -149,13 +213,7 @@ async def fetch_instructions(settings: Settings) -> Optional[str]:
         if settings.debug:
             print(f"initialize ← no instructions: {exc}", file=sys.stderr)
         return None
-    instructions = result.get("instructions")
-    if settings.debug:
-        print(
-            f"initialize ← {len(instructions or '')} chars of instructions",
-            file=sys.stderr,
-        )
-    return instructions or None
+    return result
 
 
 def _package_version() -> str:
@@ -170,7 +228,10 @@ async def _run_stdio(server: Server, settings: Settings):
     """Run the server with stdio transport."""
     # The host's own initialize request waits in the pipe while this runs; the
     # low-level Server reads ``instructions`` when it builds the handshake reply.
-    server.instructions = await fetch_instructions(settings)
+    handshake = await fetch_handshake(settings)
+    server.instructions = _instructions_of(handshake, settings)
+    if "resources" in ((handshake or {}).get("capabilities") or {}):
+        register_resource_handlers(server, settings)
     async with stdio_server() as (read_stream, write_stream):
         await server.run(
             read_stream, write_stream,
