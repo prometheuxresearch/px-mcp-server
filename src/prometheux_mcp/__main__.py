@@ -59,10 +59,10 @@ def main(
     debug: bool,
 ):
     """
-    Prometheux MCP Server - Connect AI agents to Prometheux ontologies.
+    Prometheux MCP Server - Connect AI agents to Prometheux projects.
     
     This server implements the Model Context Protocol (MCP) to expose
-    Prometheux ontologies, their concepts and reasoning capabilities to AI
+    Prometheux projects, their concepts and reasoning capabilities to AI
     agents like Claude.
     
     \b
