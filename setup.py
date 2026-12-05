@@ -22,7 +22,9 @@ setup(
         # and `Server.call_tool` decorators this server is built on, so an
         # uncapped install resolves to 2.x and fails on import. Lift the cap only
         # together with a port to the 2.x server API.
-        "mcp>=1.0.0,<2.0.0",
+        # 1.26 is the first release whose resource reads carry ``_meta``, which
+        # the MCP Apps views need (1.19 added returning a CallToolResult).
+        "mcp>=1.26.0,<2.0.0",
         "httpx>=0.25.0",
         "pydantic>=2.0.0",
         "pydantic-settings>=2.0.0",
