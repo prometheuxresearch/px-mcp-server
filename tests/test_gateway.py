@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 
+import anyio
 import mcp.types as types
 import pytest
 from mcp.server.lowlevel.server import request_ctx
@@ -60,15 +61,22 @@ class FakeClient:
 
 
 class FakeSession:
-    def __init__(self, elicitation=True, action="accept", decision="once"):
+    def __init__(self, elicitation=True, action="accept", decision="once", answers_after=0.0):
         capabilities = SimpleNamespace(elicitation=object() if elicitation else None)
         self.client_params = SimpleNamespace(capabilities=capabilities)
         self.answer = types.ElicitResult(action=action, content={"decision": decision})
+        self.answers_after = answers_after
         self.asked: list[tuple[str, dict]] = []
+        self.notified: list[types.ServerNotification] = []
+        self._request_id = 11
 
     async def elicit(self, message, requested_schema, related_request_id=None):
         self.asked.append((message, requested_schema))
+        await anyio.sleep(self.answers_after)
         return self.answer
+
+    async def send_notification(self, notification):
+        self.notified.append(notification)
 
 
 @pytest.fixture(autouse=True)
@@ -80,9 +88,11 @@ def fresh_state():
     server_module._cached_tools = None
 
 
-async def call(client: FakeClient, session: FakeSession, name: str, arguments: dict) -> str:
+async def call(
+    client: FakeClient, session: FakeSession, name: str, arguments: dict, **overrides,
+) -> str:
     server_module._client = client
-    server = server_module.create_server(settings())
+    server = server_module.create_server(settings(**overrides))
     token = request_ctx.set(SimpleNamespace(
         request_id=7, session=session, meta=None, lifespan_context=None, request=None,
     ))
@@ -111,6 +121,14 @@ class TestSettings:
     def test_an_unknown_surface_is_refused(self):
         with pytest.raises(ValueError, match="Unknown surface"):
             settings(surface="code")
+
+    def test_the_approval_timeout(self, monkeypatch):
+        assert settings().approval_timeout == 50.0
+        monkeypatch.setenv("PROMETHEUX_APPROVAL_TIMEOUT", "0")
+        assert settings().approval_timeout == 0.0
+        monkeypatch.setenv("PROMETHEUX_APPROVAL_TIMEOUT", "soon")
+        with pytest.raises(ValueError, match="number of seconds"):
+            settings()
 
     def test_confirm_on_server_from_the_environment(self, monkeypatch):
         monkeypatch.setenv("PROMETHEUX_MCP_CONFIRM_ON_SERVER", "true")
@@ -197,6 +215,28 @@ class TestApproval:
         await call(client, session, "write", {"tool": "create_concept"})
         assert session.asked[0][1]["properties"]["decision"]["enum"] == ["once", "deny"]
         assert client.calls[1][0]["_meta"] == {"prometheux/denied": "ap-1"}
+
+    @pytest.mark.asyncio
+    async def test_a_question_unanswered_in_time_is_withdrawn_and_the_model_told(self):
+        client = FakeClient(answers=[STOPPED, DONE])
+        session = FakeSession(answers_after=5.0)
+        text = await call(client, session, "write", {"tool": "create_concept"}, approval_timeout=0.05)
+
+        result = json.loads(text)
+        assert result["needs_approval"] is True
+        assert "did not answer the approval question in time" in result["message"]
+        assert len(client.calls) == 1
+        withdrawn = session.notified[0].root
+        assert isinstance(withdrawn, types.CancelledNotification)
+        assert withdrawn.params.requestId == 11
+
+    @pytest.mark.asyncio
+    async def test_no_approval_timeout_waits_for_the_answer(self):
+        client = FakeClient(answers=[STOPPED, DONE])
+        session = FakeSession(answers_after=0.1)
+        text = await call(client, session, "write", {"tool": "create_concept"}, approval_timeout=0)
+        assert text == '{"success": true}'
+        assert session.notified == []
 
     @pytest.mark.asyncio
     async def test_a_host_without_elicitation_passes_the_message_to_the_model(self):

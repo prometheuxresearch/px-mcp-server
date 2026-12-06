@@ -17,6 +17,11 @@ SURFACE_FULL = "full"
 CONFIRM_HEADER = "X-Prometheux-MCP-Confirm"
 CONFIRM_ON_SERVER = "server"
 
+# Hosts give up on a tool call after a fixed time even while it waits for the
+# user's answer (Cursor after about a minute), and an answer given after that is
+# lost. An approval question is withdrawn before then.
+DEFAULT_APPROVAL_TIMEOUT = 50.0
+
 
 @dataclass
 class Settings:
@@ -39,6 +44,9 @@ class Settings:
             for the full tool list
         PROMETHEUX_MCP_CONFIRM_ON_SERVER: Let Prometheux ask the user before writes
             on the full tool list ("true" or "1"); the gateway always does
+        PROMETHEUX_APPROVAL_TIMEOUT: Seconds, from the start of a call, to wait
+            for the answer to an approval question (default 50; 0 waits as long
+            as the host does)
     """
     
     url: Optional[str] = field(default=None)
@@ -49,6 +57,7 @@ class Settings:
     use_pod_routing: bool = field(default=True)
     surface: Optional[str] = field(default=None)
     confirm_on_server: bool = field(default=False)
+    approval_timeout: Optional[float] = field(default=None)
     
     def __post_init__(self):
         """Load from environment variables if not provided."""
@@ -92,6 +101,13 @@ class Settings:
         if not self.confirm_on_server:
             confirm_env = os.environ.get("PROMETHEUX_MCP_CONFIRM_ON_SERVER", "").lower()
             self.confirm_on_server = confirm_env in ("true", "1", "yes")
+
+        if self.approval_timeout is None:
+            raw = os.environ.get("PROMETHEUX_APPROVAL_TIMEOUT", "").strip()
+            try:
+                self.approval_timeout = float(raw) if raw else DEFAULT_APPROVAL_TIMEOUT
+            except ValueError:
+                raise ValueError(f"PROMETHEUX_APPROVAL_TIMEOUT must be a number of seconds, not {raw!r}.")
         
         # Validate required settings
         self._validate()

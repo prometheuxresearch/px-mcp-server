@@ -24,8 +24,10 @@ Copyright (C) Prometheux Limited. All rights reserved.
 
 import json
 import sys
+import time
 from typing import Any, Optional
 
+import anyio
 import mcp.types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
@@ -55,6 +57,12 @@ META_ALWAYS = "prometheux/always"
 META_DENIED = "prometheux/denied"
 ONCE, ALWAYS, DENY = "once", "always", "deny"
 _CHOICE_TITLES = {ONCE: "Allow once", ALWAYS: "Always allow", DENY: "Deny"}
+
+_UNANSWERED_MESSAGE = (
+    "Nothing was done: the user did not answer the approval question in time, "
+    "so it was withdrawn. Ask the user in chat whether to go ahead; when they "
+    "say yes, repeat this exact call and they are asked again."
+)
 
 
 def _get_client() -> PrometheuxClient:
@@ -143,6 +151,14 @@ def decision_of(answer: types.ElicitResult, persistable: bool) -> str:
     return decision if decision in (ONCE, ALWAYS, DENY) else DENY
 
 
+def unanswered(stopped: dict[str, Any]) -> dict[str, Any]:
+    """JarvisPy's result for a call whose question was withdrawn unanswered,
+    with a message that says so: the request stays open in Prometheux."""
+    text = "".join(item.get("text", "") for item in stopped.get("content") or [])
+    value = {**json.loads(text), "message": _UNANSWERED_MESSAGE}
+    return {**stopped, "content": [{"type": "text", "text": json.dumps(value)}]}
+
+
 def decision_meta(approval_id: str, decision: str) -> dict:
     """The `_meta` that carries the user's decision back to JarvisPy."""
     if decision == DENY:
@@ -181,22 +197,33 @@ async def _ask_and_rerun(
     approval: dict,
     stopped: dict[str, Any],
     timeout: float,
+    answer_by: Optional[float],
 ) -> dict[str, Any]:
     """Put a call JarvisPy stopped for approval to the user, and send it again
     with their decision. A host without elicitation, one that fails to ask, and
     a question dismissed without a choice (``cancel``, which is also what a
     headless host answers) get JarvisPy's result as is: the request stays open,
-    and the result tells the model where the user approves it."""
+    and the result tells the model where the user approves it. A question still
+    unanswered at ``answer_by`` (a ``time.monotonic()`` reading) is withdrawn,
+    and the model is told to ask the user in chat."""
     if not _can_elicit(server):
         return stopped
     persistable = bool(approval.get("persistable"))
     ctx = server.request_context
+    session = ctx.session
+    wait = None if answer_by is None else max(answer_by - time.monotonic(), 0.0)
+    # The session numbers the question before its first await, so this is its id.
+    question_id = getattr(session, "_request_id", None)
     try:
-        answer = await ctx.session.elicit(
-            str(approval.get("question") or "Allow this Prometheux action?"),
-            decision_schema(persistable),
-            related_request_id=ctx.request_id,
-        )
+        with anyio.fail_after(wait):
+            answer = await session.elicit(
+                str(approval.get("question") or "Allow this Prometheux action?"),
+                decision_schema(persistable),
+                related_request_id=ctx.request_id,
+            )
+    except TimeoutError:
+        await _withdraw(session, question_id)
+        return unanswered(stopped)
     except McpError:
         return stopped
     if _settings and _settings.debug:
@@ -205,6 +232,22 @@ async def _ask_and_rerun(
         return stopped
     decided = {**params, "_meta": decision_meta(approval["id"], decision_of(answer, persistable))}
     return await _get_client().rpc("tools/call", decided, timeout=timeout)
+
+
+async def _withdraw(session: Any, question_id: Any) -> None:
+    """Take an unanswered question back from the host, so the user cannot
+    answer it once nobody waits for it. A host that ignores this keeps it open."""
+    if not isinstance(question_id, int):
+        return
+    try:
+        await session.send_notification(types.ServerNotification(types.CancelledNotification(
+            params=types.CancelledNotificationParams(
+                requestId=question_id, reason="The question was not answered in time.",
+            ),
+        )))
+    except Exception as exc:  # the call's result matters more than this notice
+        if _settings and _settings.debug:
+            print(f"elicitation withdrawal failed: {exc}", file=sys.stderr)
 
 
 def create_server(settings: Settings) -> Server:
@@ -233,15 +276,17 @@ def create_server(settings: Settings) -> Server:
         if settings.debug:
             print(f"tools/call → {name}", file=sys.stderr)
 
+        started = time.monotonic()
         params = {"name": name, "arguments": arguments or {}}
         long_running = is_long_running(name, arguments, await _routing_tools())
         timeout = _LONG_RUNNING_TIMEOUT if long_running else _CALL_TIMEOUT
+        answer_by = started + settings.approval_timeout if settings.approval_timeout else None
 
         try:
             result = await _get_client().rpc("tools/call", params, timeout=timeout)
             approval = approval_of(result)
             if approval is not None:
-                result = await _ask_and_rerun(server, params, approval, result, timeout)
+                result = await _ask_and_rerun(server, params, approval, result, timeout, answer_by)
         except PrometheuxError as exc:
             if settings.debug:
                 print(f"tools/call ← {name} FAILED: {exc}", file=sys.stderr)

@@ -140,8 +140,9 @@ pipx install prometheux-mcp
 
 By default Claude gets every Prometheux tool, about a hundred definitions it
 re-reads on every turn. With `PROMETHEUX_MCP_SURFACE=gateway` (or
-`--surface gateway`) it gets three: `describe`, `call` and `write`, which run
-the others by name, with an index of every tool in the server instructions.
+`--surface gateway`) it gets four: `describe`, `call` and `write`, which run
+the others by name, with an index of every tool in the server instructions, and
+`wait`.
 Sessions read far fewer tokens, at the same results.
 
 On the gateway Prometheux asks you before a write your
@@ -162,6 +163,13 @@ therefore still cannot run a delete or a share without you.
 
 To keep the full tool list and still have Prometheux ask before writes, set
 `PROMETHEUX_MCP_CONFIRM_ON_SERVER=true` instead.
+
+Some clients give up on a tool call after about a minute, even while it waits
+for your answer. So a question still unanswered 50 seconds after the call
+started is withdrawn and nothing is done; Claude then asks you in the chat
+whether to go ahead, and asks the question again when you say yes. Set
+`PROMETHEUX_APPROVAL_TIMEOUT` to another number of seconds, or to `0` to wait as
+long as the client does.
 
 ### Usage
 
