@@ -36,35 +36,7 @@ The full set of tools comes from the backend, not from this package — see
 
 ### Installation
 
-#### Option 1: Automated Install (Recommended)
-
-The easiest way to install - download and run our installation script:
-
-**macOS/Linux:**
-```bash
-curl -sSL https://raw.githubusercontent.com/prometheuxresearch/px-mcp-server/main/install.sh -o install.sh
-chmod +x install.sh
-./install.sh
-```
-
-**Windows (PowerShell):**
-```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/prometheuxresearch/px-mcp-server/main/install.ps1" -OutFile "install.ps1"
-.\install.ps1
-```
-
-The script will:
-- ✅ Install `pipx` (if not already installed)
-- ✅ Install `prometheux-mcp` package
-- ✅ Prompt for your credentials (URL, token, username, organization)
-- ✅ Automatically configure Claude Desktop
-- ✅ Create backups of existing configuration
-
-Then just restart Claude Desktop and you're ready!
-
-#### Option 2: Manual Install Using pipx
-
-If you prefer manual installation, use pipx to install the package in an isolated environment:
+Install the package with pipx, which keeps it in an isolated environment:
 
 **macOS:**
 ```bash
@@ -87,11 +59,9 @@ pipx ensurepath
 pipx install prometheux-mcp
 ```
 
+To update to a new version later, run `pipx upgrade prometheux-mcp`.
+
 ### Configuration
-
-> **Note**: If you used the automated installation script (Option 1), configuration was done automatically. Skip to the "Using Prometheux with Claude" section below.
-
-**For manual installations (Option 2):**
 
 1. **Get your credentials** from your Prometheux account settings:
    - Server URL (e.g., `https://api.prometheux.ai`)
@@ -320,57 +290,6 @@ determines how the concept is evaluated, not how it is called.
 
 ---
 
-## For Maintainers
-
-### Releasing a New Version
-
-Merging a version bump into `main` publishes to PyPI — see
-`.github/workflows/publish.yml`. Nothing is built from a laptop, so what customers
-install is always a commit that was reviewed.
-
-```bash
-# 1. Bump the version. This is the only place it lives: setup.py stamps it into
-#    the package metadata, and prometheux_mcp.__version__ reads it back out.
-echo "0.1.13" > version.txt
-
-# 2. Open a PR with that change and merge it. That is the whole release.
-```
-
-The guard job compares `version.txt` against the tags that already exist, so a
-merge that does not bump the version is a no-op. A merge that does bump it runs the
-tests, builds, publishes, attests the artifacts, tags the commit `v0.1.13`, and
-opens a GitHub Release with the SBOM and checksums attached. A version already on
-PyPI fails the upload rather than being skipped quietly.
-
-Do not push a `v*` tag by hand. Nothing listens for tags: the tag is written after
-a successful upload as the record of what shipped, and it is what the guard reads
-to decide whether the next merge is a release.
-
-> **One-time PyPI setup.** The workflow authenticates with [trusted
-> publishing](https://docs.pypi.org/trusted-publishers/) rather than a stored API
-> token, so it must be registered once on PyPI: project `prometheux-mcp` →
-> Publishing → add a GitHub publisher with owner `prometheuxresearch`, repository
-> `px-mcp-server`, workflow `publish.yml`, environment `pypi`.
->
-> The environment name is not optional. A trusted publisher is bound to the
-> workflow filename rather than to any branch, so without it a branch carrying a
-> modified `publish.yml` can mint a real publishing token. Naming `pypi` on both
-> sides — and restricting that environment to `main` under Settings →
-> Environments → `pypi` → deployment branch policy — is what ties a release to a
-> reviewed commit. The environment has to exist before the workflow runs, or the
-> publish job fails with `Missing environment 'pypi'`.
-
-> **Pin the MCP SDK deliberately.** `install_requires` caps `mcp` below 2.0,
-> because the 2.x SDK removed the low-level decorators this server is built on.
-> An uncapped release resolves to 2.x on a user's fresh install and fails on
-> import — silently, since it breaks on their machine and not ours. Lift the cap
-> only together with a port to the 2.x server API.
-
-Users get the new version when they run the installation script or
-`pipx install prometheux-mcp`.
-
----
-
 ## Access to Prometheux Backend
 
 A Prometheux instance is required to use this server — it holds your projects and
@@ -402,7 +321,6 @@ For issues, questions, or access requests:
 - **PyPI**: https://pypi.org/project/prometheux-mcp/
 - **Email**: davben@prometheux.co.uk, teodoro.baldazzi@prometheux.co.uk, or support@prometheux.co.uk
 - **Documentation**: https://docs.prometheux.ai/integrations/mcp/local
-- **Issues**: [GitHub Issues](https://github.com/prometheuxresearch/px-mcp-server/issues)
 
 ## Related Projects
 

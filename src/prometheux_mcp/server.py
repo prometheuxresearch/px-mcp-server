@@ -50,8 +50,8 @@ _FALLBACK_LONG_RUNNING = frozenset({"run_concept"})
 _LONG_RUNNING_TIMEOUT = 1800.0
 _CALL_TIMEOUT = 120.0
 
-# A call JarvisPy stopped for the user's approval is sent again with their
-# decision under these `_meta` keys (JarvisPy's app/mcp/server_confirmation.py).
+# A call the platform stopped for the user's approval is sent again with their
+# decision under these `_meta` keys.
 META_APPROVED = "prometheux/approved"
 META_ALWAYS = "prometheux/always"
 META_DENIED = "prometheux/denied"

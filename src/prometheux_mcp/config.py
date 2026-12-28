@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Optional
 
-# Mirror JarvisPy's app/mcp/gateway.py and app/mcp/server_confirmation.py.
+# The headers the platform reads to pick the tool list and who confirms writes.
 SURFACE_HEADER = "X-Prometheux-MCP-Surface"
 SURFACE_GATEWAY = "gateway"
 SURFACE_FULL = "full"

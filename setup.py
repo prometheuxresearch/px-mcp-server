@@ -40,7 +40,11 @@ setup(
     description='Model Context Protocol (MCP) server for Prometheux - enabling AI agents to interact with projects and reasoning',
     long_description=long_description,
     long_description_content_type='text/markdown',
-    url='https://github.com/prometheuxresearch/px-mcp-server',
+    url='https://docs.prometheux.ai/integrations/mcp/local',
+    project_urls={
+        'Documentation': 'https://docs.prometheux.ai/integrations/mcp/local',
+        'Homepage': 'https://www.prometheux.ai',
+    },
     classifiers=[
         'Development Status :: 4 - Beta',
         'Intended Audience :: Developers',
