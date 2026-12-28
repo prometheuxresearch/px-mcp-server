@@ -36,7 +36,35 @@ The full set of tools comes from the backend, not from this package — see
 
 ### Installation
 
-Install the package with pipx, which keeps it in an isolated environment:
+#### Option 1: Automated Install (Recommended)
+
+The easiest way to install - download and run our installation script:
+
+**macOS/Linux:**
+```bash
+curl -sSL https://raw.githubusercontent.com/prometheuxresearch/px-mcp-server/main/install.sh -o install.sh
+chmod +x install.sh
+./install.sh
+```
+
+**Windows (PowerShell):**
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/prometheuxresearch/px-mcp-server/main/install.ps1" -OutFile "install.ps1"
+.\install.ps1
+```
+
+The script will:
+- ✅ Install `pipx` (if not already installed)
+- ✅ Install `prometheux-mcp` package
+- ✅ Prompt for your credentials (URL, token, username, organization)
+- ✅ Automatically configure Claude Desktop
+- ✅ Create backups of existing configuration
+
+Then just restart Claude Desktop and you're ready!
+
+#### Option 2: Manual Install Using pipx
+
+If you prefer manual installation, use pipx to install the package in an isolated environment:
 
 **macOS:**
 ```bash
@@ -59,9 +87,11 @@ pipx ensurepath
 pipx install prometheux-mcp
 ```
 
-To update to a new version later, run `pipx upgrade prometheux-mcp`.
-
 ### Configuration
+
+> **Note**: If you used the automated installation script (Option 1), configuration was done automatically. Skip to the "Using Prometheux with Claude" section below.
+
+**For manual installations (Option 2):**
 
 1. **Get your credentials** from your Prometheux account settings:
    - Server URL (e.g., `https://api.prometheux.ai`)
@@ -290,6 +320,12 @@ determines how the concept is evaluated, not how it is called.
 
 ---
 
+## Maintainers
+
+Release steps are in `MAINTAINING.md` in the repository.
+
+---
+
 ## Access to Prometheux Backend
 
 A Prometheux instance is required to use this server — it holds your projects and
@@ -321,6 +357,7 @@ For issues, questions, or access requests:
 - **PyPI**: https://pypi.org/project/prometheux-mcp/
 - **Email**: davben@prometheux.co.uk, teodoro.baldazzi@prometheux.co.uk, or support@prometheux.co.uk
 - **Documentation**: https://docs.prometheux.ai/integrations/mcp/local
+- **Issues**: [GitHub Issues](https://github.com/prometheuxresearch/px-mcp-server/issues)
 
 ## Related Projects
 

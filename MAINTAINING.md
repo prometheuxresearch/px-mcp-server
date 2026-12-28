@@ -47,4 +47,5 @@ to decide whether the next merge is a release.
 > import — silently, since it breaks on their machine and not ours. Lift the cap
 > only together with a port to the 2.x server API.
 
-Users get the new version when they run `pipx upgrade prometheux-mcp`.
+Users get the new version when they run the installation script or
+`pipx upgrade prometheux-mcp`.
