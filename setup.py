@@ -21,9 +21,9 @@ setup(
         # Capped below 2.0: the 2.x SDK removed the low-level `Server.list_tools`
         # and `Server.call_tool` decorators this server is built on, so an
         # uncapped install resolves to 2.x and fails on import. Lift the cap only
-        # together with a port to the 2.x server API.
-        # 1.26 is the first release whose resource reads carry ``_meta``, which
-        # the MCP Apps views need (1.19 added returning a CallToolResult).
+        # together with a port to the 2.x server API. 1.26 is the first release
+        # whose resource reads carry ``_meta``, which the MCP Apps views need;
+        # returning a CallToolResult (1.19) and elicitation (1.10) are older.
         "mcp>=1.26.0,<2.0.0",
         "httpx>=0.25.0",
         "pydantic>=2.0.0",
@@ -38,10 +38,14 @@ setup(
     include_package_data=True,
     author='Prometheux Limited',
     author_email='davben@prometheux.co.uk, teodoro.baldazzi@prometheux.co.uk, support@prometheux.co.uk',
-    description='Model Context Protocol (MCP) server for Prometheux - enabling AI agents to interact with ontologies and reasoning',
+    description='Model Context Protocol (MCP) server for Prometheux - enabling AI agents to interact with projects and reasoning',
     long_description=long_description,
     long_description_content_type='text/markdown',
     url='https://github.com/prometheuxresearch/px-mcp-server',
+    project_urls={
+        'Documentation': 'https://docs.prometheux.ai/integrations/mcp/local',
+        'Homepage': 'https://www.prometheux.ai',
+    },
     classifiers=[
         'Development Status :: 4 - Beta',
         'Intended Audience :: Developers',
