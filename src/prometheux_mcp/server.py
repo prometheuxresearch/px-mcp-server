@@ -9,7 +9,9 @@ Tools are forwarded whole — title, annotations and ``_meta`` included — and 
 are their results, ``_meta``, ``structuredContent`` and ``isError`` included. When
 JarvisPy announces resources (the MCP Apps views: interactive UIs a tool links
 to through ``_meta.ui.resourceUri``), ``resources/list`` and ``resources/read``
-are forwarded too, so a host that renders MCP Apps can show them.
+are forwarded too, so a host that renders MCP Apps can show them. JarvisPy
+offers the views only when told the host renders them, which the host declares
+in its ``initialize`` capabilities.
 
 JarvisPy's ``initialize`` instructions are forwarded too: they carry the same
 context block the embedded Prometheux assistant has in its system prompt (how
@@ -58,6 +60,10 @@ _FALLBACK_LONG_RUNNING = frozenset({"run_concept"})
 _LONG_RUNNING_TIMEOUT = 1800.0
 _CALL_TIMEOUT = 120.0
 
+# How a host says in ``initialize`` that it draws MCP Apps views.
+_UI_EXTENSION = "io.modelcontextprotocol/ui"
+_APP_MIME_TYPE = "text/html;profile=mcp-app"
+
 # A call the platform stopped for the user's approval is sent again with their
 # decision under these `_meta` keys.
 META_APPROVED = "prometheux/approved"
@@ -80,6 +86,24 @@ def _get_client() -> PrometheuxClient:
             raise RuntimeError("Server not initialized. Call create_server() first.")
         _client = PrometheuxClient(_settings)
     return _client
+
+
+def draws_apps(capabilities: Any) -> bool:
+    """Whether a host's ``initialize`` capabilities say it draws MCP Apps."""
+    extensions = getattr(capabilities, "extensions", None)
+    ui = extensions.get(_UI_EXTENSION) if isinstance(extensions, dict) else None
+    return isinstance(ui, dict) and _APP_MIME_TYPE in (ui.get("mimeTypes") or ())
+
+
+def _client_for(server: Server) -> PrometheuxClient:
+    """The client, told whether the host of the current request draws views."""
+    client = _get_client()
+    try:
+        host = server.request_context.session.client_params
+    except LookupError:
+        host = None
+    client.draws_apps = draws_apps(host.capabilities if host else None)
+    return client
 
 
 def _to_call_tool_result(rpc_result: dict[str, Any]) -> types.CallToolResult:
@@ -130,14 +154,14 @@ def register_resource_handlers(server: Server, settings: Settings) -> None:
     @server.list_resources()
     async def handle_list_resources() -> list[types.Resource]:
         # Not cached: the list is short and a cache would hide new views.
-        result = await _get_client().rpc("resources/list", {})
+        result = await _client_for(server).rpc("resources/list", {})
         return [types.Resource.model_validate(r) for r in result.get("resources", [])]
 
     @server.read_resource()
     async def handle_read_resource(uri: Any) -> list[ReadResourceContents]:
         if settings.debug:
             print(f"resources/read → {uri}", file=sys.stderr)
-        result = await _get_client().rpc("resources/read", {"uri": str(uri)})
+        result = await _client_for(server).rpc("resources/read", {"uri": str(uri)})
         return _to_read_contents(result)
 
 
@@ -307,6 +331,7 @@ def create_server(settings: Settings) -> Server:
 
     @server.list_tools()
     async def handle_list_tools() -> list[types.Tool]:
+        _client_for(server)
         tools = await _tools()
         if settings.debug:
             print(f"Listing {len(tools)} tools from JarvisPy", file=sys.stderr)
@@ -320,13 +345,14 @@ def create_server(settings: Settings) -> Server:
             print(f"tools/call → {name}", file=sys.stderr)
 
         started = time.monotonic()
+        client = _client_for(server)
         params = {"name": name, "arguments": arguments or {}}
         long_running = is_long_running(name, arguments, await _routing_tools())
         timeout = _LONG_RUNNING_TIMEOUT if long_running else _CALL_TIMEOUT
         answer_by = started + settings.approval_timeout if settings.approval_timeout else None
 
         try:
-            result = await _get_client().rpc("tools/call", params, timeout=timeout)
+            result = await client.rpc("tools/call", params, timeout=timeout)
             approval = approval_of(result)
             if approval is not None:
                 result = await _ask_and_rerun(server, params, approval, result, timeout, answer_by)
@@ -375,8 +401,12 @@ def _instructions_of(result: Optional[dict[str, Any]], settings: Settings) -> Op
 
 async def fetch_handshake(settings: Settings) -> Optional[dict[str, Any]]:
     """JarvisPy's ``initialize`` result; None if unavailable."""
+    client = _get_client()
+    # The host has not said yet what it draws, so ask as if it drew views: that
+    # is how JarvisPy tells whether it has any. Each request then says for real.
+    client.draws_apps = True
     try:
-        result = await _get_client().rpc(
+        result = await client.rpc(
             "initialize",
             {
                 "protocolVersion": "2024-11-05",

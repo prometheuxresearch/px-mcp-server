@@ -1,13 +1,16 @@
 """The stdio proxy forwards what MCP Apps need: tool ``_meta``, the views
 (``resources/list`` / ``resources/read``) and structured tool results."""
 
+from types import SimpleNamespace
+
 import pytest
 from pytest_httpx import HTTPXMock
 
 import mcp.types as types
+from mcp.server.lowlevel.server import request_ctx
 
 from prometheux_mcp import server as server_module
-from prometheux_mcp.config import Settings
+from prometheux_mcp.config import APPS_HEADER, Settings
 
 MESSAGES = "https://api.prometheux.ai/jarvispy/test_org/test_user/mcp/messages"
 VIEW = "ui://prometheux/table-view"
@@ -154,3 +157,34 @@ async def test_views_are_forwarded_when_jarvispy_announces_resources(settings, h
 async def test_no_resources_capability_without_registration(settings):
     server = server_module.create_server(settings)
     assert server.create_initialization_options().capabilities.resources is None
+
+
+UI = "io.modelcontextprotocol/ui"
+
+
+@pytest.mark.parametrize("capabilities, header", [
+    ({"extensions": {UI: {"mimeTypes": [MIME]}}}, "on"),
+    ({"extensions": {UI: {"mimeTypes": ["text/other"]}}}, None),
+    ({"extensions": {UI: {}}}, None),
+    ({}, None),
+])
+@pytest.mark.asyncio
+async def test_jarvispy_is_told_whether_the_host_draws_views(
+    settings, httpx_mock: HTTPXMock, capabilities, header,
+):
+    httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({"capabilities": {"tools": {}, "resources": {}}}))
+    httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({"tools": [TABLE_TOOL]}))
+    httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({"resources": []}))
+    server = server_module.create_server(settings)
+    await server_module.fetch_handshake(settings)
+    server_module.register_resource_handlers(server, settings)
+
+    host = SimpleNamespace(capabilities=types.ClientCapabilities.model_validate(capabilities))
+    token = request_ctx.set(SimpleNamespace(session=SimpleNamespace(client_params=host)))
+    try:
+        await _handle(server, types.ListToolsRequest(method="tools/list"))
+        await _handle(server, types.ListResourcesRequest(method="resources/list"))
+    finally:
+        request_ctx.reset(token)
+    # The handshake, sent before the host has said anything, asks whether there are views.
+    assert [r.headers.get(APPS_HEADER) for r in httpx_mock.get_requests()] == ["on", header, header]

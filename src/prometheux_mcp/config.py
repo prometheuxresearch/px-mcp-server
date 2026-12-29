@@ -16,6 +16,8 @@ SURFACE_GATEWAY = "gateway"
 SURFACE_FULL = "full"
 CONFIRM_HEADER = "X-Prometheux-MCP-Confirm"
 CONFIRM_ON_SERVER = "server"
+# Tells the platform the host can draw MCP Apps views, so it offers them.
+APPS_HEADER = "X-Prometheux-MCP-Apps"
 
 # Hosts give up on a tool call after a fixed time even while it waits for the
 # user's answer (Cursor after about a minute), and an answer given after that is
