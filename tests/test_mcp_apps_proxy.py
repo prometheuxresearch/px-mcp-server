@@ -90,6 +90,20 @@ async def test_tool_results_keep_structured_content_and_is_error(settings, httpx
 
 
 @pytest.mark.asyncio
+async def test_tool_results_keep_their_meta(settings, httpx_mock: HTTPXMock):
+    meta = {"prometheux/view": {"view": "table", "rows": [[1], [2]]}}
+    httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({"tools": [TABLE_TOOL]}))
+    httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({
+        "content": [{"type": "text", "text": "Showing rows 1-2 of 2"}], "_meta": meta}))
+    server = server_module.create_server(settings)
+    await _handle(server, types.ListToolsRequest(method="tools/list"))
+    result = await _handle(server, types.CallToolRequest(
+        method="tools/call", params=types.CallToolRequestParams(
+            name="show_concept_table", arguments={"concept_name": "c"})))
+    assert result.model_dump(by_alias=True, exclude_none=True)["_meta"] == meta
+
+
+@pytest.mark.asyncio
 async def test_plain_tool_results_are_unchanged(settings, httpx_mock: HTTPXMock):
     tool = {"name": "list_ontologies", "inputSchema": {"type": "object", "properties": {}}}
     httpx_mock.add_response(url=MESSAGES, json=_rpc_reply({"tools": [tool]}))

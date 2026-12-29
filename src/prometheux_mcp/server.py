@@ -6,7 +6,7 @@ Tools are discovered at runtime via ``tools/list`` and all ``tools/call``
 requests are forwarded transparently — no hard-coded tool definitions needed.
 
 Tools are forwarded whole — title, annotations and ``_meta`` included — and so
-are their results, ``structuredContent`` and ``isError`` included. When
+are their results, ``_meta``, ``structuredContent`` and ``isError`` included. When
 JarvisPy announces resources (the MCP Apps views: interactive UIs a tool links
 to through ``_meta.ui.resourceUri``), ``resources/list`` and ``resources/read``
 are forwarded too, so a host that renders MCP Apps can show them.
@@ -53,14 +53,15 @@ def _get_client() -> PrometheuxClient:
 def _to_call_tool_result(rpc_result: dict[str, Any]) -> types.CallToolResult:
     """Convert a ``tools/call`` RPC result into a CallToolResult, as sent.
 
-    ``structuredContent`` is what an MCP App's view renders and ``isError``
-    marks a failed call; both pass through untouched. A result without a
-    content list is sent as its JSON, as before.
+    ``_meta`` and ``structuredContent`` can carry the data an MCP App's view
+    renders and ``isError`` marks a failed call; all pass through untouched. A
+    result without a content list is sent as its JSON, as before.
     """
     content = rpc_result.get("content", [])
     if content and isinstance(content, list):
         return types.CallToolResult.model_validate({
             "content": content,
+            "_meta": rpc_result.get("_meta"),
             "structuredContent": rpc_result.get("structuredContent"),
             "isError": bool(rpc_result.get("isError", False)),
         })
