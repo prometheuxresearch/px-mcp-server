@@ -10,7 +10,7 @@ Copyright (C) Prometheux Limited. All rights reserved.
 import httpx
 from typing import Any
 
-from .config import Settings
+from .config import APPS_HEADER, Settings
 
 
 class PrometheuxError(Exception):
@@ -36,6 +36,8 @@ class PrometheuxClient:
     
     def __init__(self, settings: Settings):
         self.settings = settings
+        # Whether the host draws MCP Apps views; known once it has connected.
+        self.draws_apps = False
         self._client: httpx.AsyncClient | None = None
     
     def _get_client(self) -> httpx.AsyncClient:
@@ -88,6 +90,8 @@ class PrometheuxClient:
             }
             if timeout is not None:
                 kwargs["timeout"] = timeout
+            if self.draws_apps:
+                kwargs["headers"] = {APPS_HEADER: "on"}
 
             response = await client.post("/mcp/messages", **kwargs)
         except httpx.ConnectError as e:
